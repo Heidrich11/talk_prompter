@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 상대 말(윤곽 말풍선) 위에 내 답변(채운 말풍선 + 프롬프터 줄) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:strokeColor="#00E676" android:strokeWidth="3.2" android:strokeLineJoin="round"
+        android:pathData="M36,29 H54 A9,9 0 0 1 63,38 V44 A9,9 0 0 1 54,53 H42 L33,60 L36,53 A9,9 0 0 1 27,44 V38 A9,9 0 0 1 36,29 Z" />
+    <path android:fillColor="#00E676"
+        android:pathData="M36,38m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0 M45,38m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0 M54,38m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0" />
+    <path
+        android:fillColor="#00E676" android:strokeColor="#0D2818" android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M48,44 H72 A8,8 0 0 1 80,52 V64 A8,8 0 0 1 72,72 H71 L73,79 L63,72 H48 A8,8 0 0 1 40,64 V52 A8,8 0 0 1 48,44 Z" />
+    <path
+        android:strokeColor="#0D2818" android:strokeWidth="3.2" android:strokeLineCap="round"
+        android:pathData="M47,52 H73 M47,58 H68 M47,64 H61" />
+</vector>

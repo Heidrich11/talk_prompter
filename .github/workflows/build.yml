@@ -1,0 +1,35 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: talk-prompter-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+      - name: Release 로 APK 게시 (main 브랜치)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TalkPrompter.apk
+          gh release create "build-${{ github.run_number }}" TalkPrompter.apk \
+            --title "Talk Prompter build ${{ github.run_number }}" \
+            --notes "커밋 ${GITHUB_SHA::7} 자동 빌드. TalkPrompter.apk 를 받아 adb install -r TalkPrompter.apk" --latest
