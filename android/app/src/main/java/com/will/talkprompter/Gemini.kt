@@ -4,6 +4,8 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -81,9 +83,33 @@ object Gemini {
         return common + "\n\n" + task.replace("{N}", count.toString())
     }
 
+    private fun thinkingConfig(cfg: Config): JSONObject? {
+        val m = cfg.model.lowercase()
+        return when {
+            cfg.thinking == "off" -> null
+            m.contains("gemini-2.5") -> JSONObject().put("thinkingBudget", if (m.contains("pro")) 128 else 0)
+            m.contains("gemini-2") || m.contains("gemini-1") -> null
+            else -> JSONObject().put("thinkingLevel", if (cfg.thinking == "minimal") "minimal" else "low")
+        }
+    }
+
     /** 네트워크 호출 — 메인 스레드에서 부르지 말 것 */
     fun ask(cfg: Config, mode: Mode, situation: Situation, history: List<Turn>, wav: ByteArray): TalkResult {
         if (cfg.apiKey.isBlank()) throw TalkException("API 키가 없습니다. config.json 의 apiKey 를 설정하세요.")
+        val tc = thinkingConfig(cfg)
+        return try {
+            askOnce(cfg, mode, situation, history, wav, tc)
+        } catch (e: TalkException) {
+            // 모델이 thinking 설정을 모르면 설정 없이 한 번 더
+            if (tc != null && e.message?.contains("400") == true && e.message?.contains("hink", ignoreCase = true) == true)
+                askOnce(cfg, mode, situation, history, wav, null)
+            else throw e
+        }
+    }
+
+    private fun askOnce(
+        cfg: Config, mode: Mode, situation: Situation, history: List<Turn>, wav: ByteArray, tc: JSONObject?
+    ): TalkResult {
 
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM))))
@@ -97,7 +123,8 @@ object Gemini {
             .put("generationConfig", JSONObject()
                 .put("temperature", 0.4)
                 .put("responseMimeType", "application/json")
-                .put("responseSchema", schema()))
+                .put("responseSchema", schema())
+                .also { g -> if (tc != null) g.put("thinkingConfig", tc) })
 
         val url = URL(ENDPOINT + URLEncoder.encode(cfg.model, "UTF-8") + ":generateContent")
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -108,8 +135,13 @@ object Gemini {
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("x-goog-api-key", cfg.apiKey)
         }
+        val t0 = System.currentTimeMillis()
+        var tUp = -1L
+        val payload = body.toString().toByteArray(Charsets.UTF_8)
         try {
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            conn.setFixedLengthStreamingMode(payload.size)
+            conn.outputStream.use { it.write(payload) }
+            tUp = System.currentTimeMillis() - t0
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
@@ -117,7 +149,7 @@ object Gemini {
                 val msg = runCatching { JSONObject(text).getJSONObject("error").optString("message") }.getOrNull()
                 throw TalkException(
                     when (code) {
-                        400 -> "요청 오류(400): ${msg?.take(120) ?: ""}"
+                        400 -> "요청 오류(400): ${msg?.take(160) ?: ""}"
                         401, 403 -> "API 키를 확인하세요 ($code)"
                         404 -> "모델 '${cfg.model}' 을 찾을 수 없습니다. config.json 의 model 을 확인하세요."
                         429 -> "무료 사용 한도에 걸렸습니다. 잠시 후 다시 시도하세요."
@@ -128,8 +160,16 @@ object Gemini {
             return parse(text)
         } catch (e: TalkException) {
             throw e
+        } catch (e: SocketTimeoutException) {
+            val kb = payload.size / 1024
+            throw TalkException(
+                if (tUp < 0) "업로드가 끝나지 않았습니다 (${kb}KB). 핫스팟 신호를 확인하세요."
+                else "응답이 ${cfg.requestTimeoutMs / 1000}초 안에 오지 않았습니다.\n업로드 ${kb}KB ${"%.1f".format(tUp / 1000.0)}초 · 모델 ${cfg.model}"
+            )
+        } catch (e: UnknownHostException) {
+            throw TalkException("인터넷에 연결되어 있지 않습니다 (Wi-Fi/핫스팟 확인)")
         } catch (e: IOException) {
-            throw TalkException("네트워크 연결을 확인하세요 (${e.javaClass.simpleName})")
+            throw TalkException("네트워크 오류: ${e.javaClass.simpleName} ${e.message ?: ""}".take(140))
         } finally {
             conn.disconnect()
         }

@@ -85,7 +85,8 @@ Gemini 를 부르므로 안경이 인터넷에 연결돼 있어야 합니다.
 | `textScale` | 1.0 | 글자 크기 배율 |
 | `swipeInvert` | false | 스와이프 방향 반전 |
 | `showKeyDebug` | true | 하단 입력 신호 표시 |
-| `requestTimeoutMs` | 30000 | 응답 대기 시간 |
+| `requestTimeoutMs` | 60000 | 응답 대기 시간 |
+| `thinking` | `low` | Gemini 생각 단계. 느리면 `minimal`, 문제 있으면 `off` |
 
 설정을 바꾼 뒤:
 ```bash

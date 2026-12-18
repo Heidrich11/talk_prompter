@@ -54,7 +54,8 @@ data class Config(
     val textScale: Float = 1.0f,
     val swipeInvert: Boolean = false,
     val showKeyDebug: Boolean = true,
-    val requestTimeoutMs: Int = 30000
+    val requestTimeoutMs: Int = 60000,
+    val thinking: String = "low"       // Gemini 생각 단계: "off"(설정 안 보냄) / "minimal" / "low"
 ) {
     fun toJson(): String = JSONObject().apply {
         put("apiKey", apiKey); put("model", model); put("replyCount", replyCount)
@@ -62,7 +63,7 @@ data class Config(
         put("noSpeechTimeoutMs", noSpeechTimeoutMs); put("micThreshold", micThreshold)
         put("textScale", textScale.toDouble())
         put("swipeInvert", swipeInvert); put("showKeyDebug", showKeyDebug)
-        put("requestTimeoutMs", requestTimeoutMs)
+        put("requestTimeoutMs", requestTimeoutMs); put("thinking", thinking)
     }.toString(2)
 
     companion object {
@@ -85,7 +86,8 @@ data class Config(
                     textScale = o.optDouble("textScale", d.textScale.toDouble()).toFloat().coerceIn(0.6f, 2f),
                     swipeInvert = o.optBoolean("swipeInvert", d.swipeInvert),
                     showKeyDebug = o.optBoolean("showKeyDebug", d.showKeyDebug),
-                    requestTimeoutMs = o.optInt("requestTimeoutMs", d.requestTimeoutMs).coerceIn(5000, 120000)
+                    requestTimeoutMs = o.optInt("requestTimeoutMs", d.requestTimeoutMs).coerceIn(5000, 180000),
+                    thinking = o.optString("thinking", d.thinking).trim().lowercase()
                 )
             }.getOrDefault(d)
         }

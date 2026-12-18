@@ -225,6 +225,8 @@ class MainActivity : Activity() {
                 set(hint, "탭: 지금 보내기  ·  더블탭: 취소")
             }
             State.THINKING -> {
+                val sec = (SystemClock.uptimeMillis() - thinkingSince) / 1000
+                set(label, "${sec}초")
                 set(big, "생각 중…")
                 set(mid, if (mode == Mode.PARTNER) "받아쓰기 · 번역 · 답변 만드는 중" else "일본어 표현 만드는 중")
                 set(hint, "더블탭: 취소")
@@ -414,9 +416,19 @@ class MainActivity : Activity() {
         else -> State.IDLE
     }
 
+    private var thinkingSince = 0L
+    private val tick = object : Runnable {
+        override fun run() {
+            if (state == State.THINKING && !menuOpen) { render(); handler.postDelayed(this, 1000) }
+        }
+    }
+
     private fun send(wav: ByteArray) {
         state = State.THINKING
+        thinkingSince = SystemClock.uptimeMillis()
         render()
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, 1000)
         val gen = ++requestGen
         val m = mode
         val sit = situation

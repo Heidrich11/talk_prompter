@@ -109,6 +109,7 @@ class Recorder(
             var speaking = false
             var hadSpeech = false
             var lastVoiceAt = 0L
+            var firstVoiceAt = -1L
             var peak = 0.0
             var anyNonZero = false
             var threshold = minThreshold
@@ -148,7 +149,7 @@ class Recorder(
                         }
                         cur = next
                         cur.startRecording()
-                        pcm.reset(); elapsed = 0; floor = 0.0; floorFrames = 0; peak = 0.0
+                        pcm.reset(); elapsed = 0; floor = 0.0; floorFrames = 0; peak = 0.0; firstVoiceAt = -1L
                         continue
                     }
 
@@ -158,6 +159,7 @@ class Recorder(
                         val base = if (floorFrames > 0) floor / floorFrames else 100.0
                         threshold = max(base * 2.0, minThreshold)
                         if (rms > threshold) {
+                            if (!hadSpeech) firstVoiceAt = elapsed
                             speaking = true; hadSpeech = true; lastVoiceAt = elapsed
                         } else if (speaking && elapsed - lastVoiceAt > 250) {
                             speaking = false
@@ -182,7 +184,15 @@ class Recorder(
             cur.release()
             if (anyNonZero) preferred = idx
             if (cancelled) return@Thread
-            val wav = toWav(pcm.toByteArray())
+            // 말소리 앞뒤의 조용한 구간을 잘라 업로드 크기를 줄인다
+            var raw = pcm.toByteArray()
+            if (hadSpeech && firstVoiceAt >= 0) {
+                val bytesPerMs = RATE * 2 / 1000
+                val from = ((firstVoiceAt - 400).coerceAtLeast(0L) * bytesPerMs).toInt().coerceIn(0, raw.size) and 1.inv()
+                val to = ((lastVoiceAt + 500) * bytesPerMs).toInt().coerceIn(from, raw.size) and 1.inv()
+                if (to - from > bytesPerMs * 300) raw = raw.copyOfRange(from, to)
+            }
+            val wav = toWav(raw)
             val info = Info(hadSpeech, manual, peak.toInt(), threshold.toInt(), SOURCES[idx].second, !anyNonZero)
             main.post { if (!cancelled) listener.onFinished(wav, info) }
         }.also { it.start() }
