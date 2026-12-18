@@ -28,11 +28,12 @@ import kotlin.math.abs
  * 흐름: 탭 → 상대 말 녹음 → Gemini (받아쓰기·번역·답변 후보) → 후보 선택 → 내가 말함 → 탭 → 다음 상대 말 …
  *
  * 조작 (오른쪽 터치패드)
- *  대기    : 탭=상대 말 듣기, 길게=내가 먼저 말하기(한국어), 스와이프=상황 변경, 더블탭=메뉴
+ *  (길게 누르기는 Rokid 시스템이 'Hi Rokid' 비서로 가져가므로 쓰지 않는다)
+ *  대기    : 스와이프=항목 고르기(상대 말 듣기 / 내가 먼저 말하기 / 상황), 탭=실행, 더블탭=메뉴
  *  듣는 중 : 탭=끝내고 보내기, 더블탭=취소
- *  결과    : 스와이프=다른 답변, 탭=이 답변으로 말하기, 길게=즐겨찾기, 더블탭=메뉴
- *  말하기  : 탭=상대 답 듣기, 뒤로 스와이프=답변 다시 고르기, 길게=즐겨찾기
- *  즐겨찾기: 스와이프=넘기기, 길게=삭제, 탭=닫기
+ *  결과    : 스와이프=다른 답변, 탭=이 답변으로 말하기, 더블탭=메뉴(★ 저장 포함)
+ *  말하기  : 탭=상대 답 듣기, 뒤로 스와이프=답변 다시 고르기, 더블탭=메뉴(★ 저장 포함)
+ *  즐겨찾기: 스와이프=넘기기, 탭=닫기, 더블탭=메뉴(삭제 포함)
  */
 class MainActivity : Activity() {
 
@@ -59,10 +60,12 @@ class MainActivity : Activity() {
     private var speaking = false
     private var requestGen = 0
     private var lastKey = "-"
+    private var lastMic = ""
     private var toast = ""
 
     private var menuOpen = false
     private var menuSel = 0
+    private var idleSel = 0
 
     // ---------- 화면 요소 ----------
     private lateinit var status: TextView
@@ -87,7 +90,7 @@ class MainActivity : Activity() {
         baseDir = getExternalFilesDir(null) ?: filesDir
         cfg = Config.load(File(baseDir, "config.json"))
         favs = FavoriteStore(File(baseDir, "favorites.json"))
-        recorder = Recorder(cfg.silenceMs, cfg.maxRecordMs, cfg.noSpeechTimeoutMs)
+        recorder = Recorder(cfg.silenceMs, cfg.maxRecordMs, cfg.noSpeechTimeoutMs, cfg.micThreshold.toDouble())
         situation = runCatching {
             Situation.valueOf(prefs().getString("situation", Situation.GENERAL.name)!!)
         }.getOrDefault(Situation.GENERAL)
@@ -183,7 +186,7 @@ class MainActivity : Activity() {
         clearAll()
         val talk = if (history.isEmpty()) "" else "  ·  대화 ${turns()}턴"
         status.text = "[${situation.label}]$talk" + if (toast.isNotEmpty()) "  ·  $toast" else ""
-        debug.text = "입력: $lastKey"
+        debug.text = "입력: $lastKey" + if (lastMic.isNotEmpty()) "  ·  마이크: $lastMic" else ""
         debug.visibility = if (cfg.showKeyDebug) View.VISIBLE else View.GONE
 
         if (menuOpen) { renderMenu(); return }
@@ -202,10 +205,17 @@ class MainActivity : Activity() {
                     return
                 }
                 history.lastOrNull()?.let { set(top2, "마지막 — ${it.role}: ${it.text}") }
-                set(big, "탭: 상대 말 듣기")
-                set(mid, "길게: 내가 먼저 말하기 (한국어)")
-                set(small, "스와이프: 상황 바꾸기 (${situation.label})")
-                set(hint, "더블탭: 메뉴")
+                val items = idleItems()
+                idleSel = idleSel.coerceIn(0, items.lastIndex)
+                set(label, "무엇을 할까요?")
+                set(big, items[idleSel])
+                set(mid, items.mapIndexed { i, t -> if (i == idleSel) "●" else "○" }.joinToString(" "))
+                set(small, when (idleSel) {
+                    0 -> "상대(직원 등)의 일본어를 듣고 답변을 보여줍니다"
+                    1 -> "한국어로 말하면 일본어 표현을 알려줍니다"
+                    else -> "탭할 때마다 상황이 바뀝니다"
+                })
+                set(hint, "스와이프: 고르기  ·  탭: 실행  ·  더블탭: 메뉴")
             }
             State.LISTENING -> {
                 val bars = (level * 10).toInt().coerceIn(0, 10)
@@ -256,7 +266,7 @@ class MainActivity : Activity() {
         set(big, rep.ja)
         set(mid, rep.hangul)
         set(small, rep.ko)
-        set(hint, "탭: 이걸로 말하기  ·  스와이프: 다른 $what  ·  길게: ★")
+        set(hint, "탭: 이걸로 말하기  ·  스와이프: 다른 $what  ·  더블탭: 메뉴/★")
     }
 
     private fun renderSay() {
@@ -268,7 +278,7 @@ class MainActivity : Activity() {
         big.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(0.078f))
         set(mid, rep.hangul)
         set(small, rep.ko)
-        set(hint, "탭: 상대 답 듣기  ·  뒤로 스와이프: 다시 고르기")
+        set(hint, "탭: 상대 답 듣기  ·  뒤로 스와이프: 다시 고르기  ·  더블탭: 메뉴/★")
     }
 
     private fun renderFavs() {
@@ -279,24 +289,64 @@ class MainActivity : Activity() {
         set(big, f.reply.ja)
         set(mid, f.reply.hangul)
         set(small, f.reply.ko)
-        set(hint, "스와이프: 넘기기  ·  길게: 삭제  ·  탭: 닫기")
+        set(hint, "스와이프: 넘기기  ·  탭: 닫기  ·  더블탭: 메뉴(삭제)")
     }
 
-    private fun menuItems(): List<String> = listOf(
+    private fun idleItems(): List<String> = listOf(
         "상대 말 듣기",
         "내가 먼저 말하기 (한국어)",
-        "상황: ${situation.label}  ▸",
-        "즐겨찾기 (${favs.items.size})",
-        "대화 새로 시작",
-        "종료"
+        "상황: ${situation.label}"
     )
 
+    /** 지금 화면에서 ★ 대상이 되는 답변 */
+    private fun currentReply(): Reply? = when (state) {
+        State.RESULT -> result?.replies?.getOrNull(sel)
+        State.SAY -> chosen
+        else -> null
+    }
+
+    private fun menuEntries(): List<Pair<String, () -> Unit>> {
+        val list = mutableListOf<Pair<String, () -> Unit>>()
+        currentReply()?.let { r ->
+            list.add((if (favs.contains(r)) "☆ 이 답변 즐겨찾기 해제" else "★ 이 답변 즐겨찾기 저장") to {
+                menuOpen = false; toggleFav(r)
+            })
+        }
+        if (state == State.FAVS && favs.items.isNotEmpty()) {
+            list.add("이 즐겨찾기 삭제" to {
+                menuOpen = false
+                favs.removeAt(favIdx)
+                if (favs.items.isEmpty()) { state = backState(); flash("즐겨찾기 비었음") } else flash("삭제됨")
+            })
+        }
+        list.add("상대 말 듣기" to { menuOpen = false; startListening(Mode.PARTNER) })
+        list.add("내가 먼저 말하기 (한국어)" to { menuOpen = false; startListening(Mode.SELF) })
+        list.add("상황: ${situation.label}  ▸" to { setSituation(situation.next()); render() })
+        list.add("즐겨찾기 (${favs.items.size})" to {
+            menuOpen = false
+            if (favs.items.isEmpty()) showMessage("즐겨찾기가 없습니다.\n답변 화면에서 더블탭 → ★ 저장", backState())
+            else { favIdx = 0; state = State.FAVS; render() }
+        })
+        list.add("대화 새로 시작" to {
+            menuOpen = false
+            history.clear(); result = null; chosen = null
+            state = State.IDLE
+            flash("새 대화")
+        })
+        list.add("메뉴 닫기" to { menuOpen = false; render() })
+        list.add("앱 종료" to { finish() })
+        return list
+    }
+
     private fun renderMenu() {
-        val items = menuItems()
+        val items = menuEntries().map { it.first }
         menuSel = menuSel.coerceIn(0, items.lastIndex)
         top1.textLocale = Locale.KOREA
         set(label, "메뉴")
-        set(top1, items.mapIndexed { i, s -> (if (i == menuSel) "▶ " else "   ") + s }.joinToString("\n"))
+        // 작은 화면이라 선택 항목 주변 5줄만 보여줌
+        val from = (menuSel - 2).coerceIn(0, (items.size - 5).coerceAtLeast(0))
+        set(top1, items.withIndex().drop(from).take(5)
+            .joinToString("\n") { (i, t) -> (if (i == menuSel) "▶ " else "   ") + t })
         set(hint, "스와이프: 이동  ·  탭: 선택  ·  더블탭: 닫기")
     }
 
@@ -337,10 +387,18 @@ class MainActivity : Activity() {
                 render()
             }
 
-            override fun onFinished(wav: ByteArray, hadSpeech: Boolean) {
+            override fun onFinished(wav: ByteArray, info: Recorder.Info) {
                 if (state != State.LISTENING) return
-                if (!hadSpeech) showMessage("말소리를 듣지 못했어요.\n마이크 가까이에서 다시 시도해 주세요.", backState())
-                else send(wav)
+                lastMic = info.describe()
+                when {
+                    info.silent -> showMessage(
+                        "마이크에 소리가 전혀 들어오지 않습니다.\n" +
+                            "다른 앱(Hi Rokid 비서 등)이 마이크를 쓰는 중일 수 있어요.\n${info.describe()}", backState())
+                    info.hadSpeech || (info.manual && info.peak > 60) -> send(wav)
+                    else -> showMessage(
+                        "말소리를 듣지 못했어요.\n${info.describe()}\n" +
+                            "음량이 기준보다 작으면 config 의 micThreshold 를 낮추세요.", backState())
+                }
             }
 
             override fun onError(message: String) {
@@ -434,7 +492,11 @@ class MainActivity : Activity() {
     private fun onTap() {
         if (menuOpen) { menuSelect(); return }
         when (state) {
-            State.IDLE -> startListening(Mode.PARTNER)
+            State.IDLE -> when (idleSel) {
+                0 -> startListening(Mode.PARTNER)
+                1 -> startListening(Mode.SELF)
+                else -> { setSituation(situation.next()); render() }
+            }
             State.LISTENING -> recorder.stop()
             State.THINKING -> {}
             State.RESULT -> if (result?.replies.isNullOrEmpty()) startListening(resultMode) else choose()
@@ -449,14 +511,14 @@ class MainActivity : Activity() {
 
     private fun move(d: Int) {
         if (menuOpen) {
-            val n = menuItems().size
+            val n = menuEntries().size
             menuSel = (menuSel + d + n) % n
             render(); return
         }
         when (state) {
             State.IDLE -> {
-                val all = Situation.values()
-                setSituation(all[(situation.ordinal + d + all.size) % all.size])
+                val n = idleItems().size
+                idleSel = (idleSel + d + n) % n
                 render()
             }
             State.RESULT -> {
@@ -472,18 +534,12 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Rokid 에서는 보통 시스템이 가져가지만, 들어오면 더블탭과 같게 처리 */
     private fun onLong() {
-        if (menuOpen) return
         when (state) {
-            State.IDLE -> startListening(Mode.SELF)
-            State.LISTENING -> { cancelWork(); state = backState(); render() }
-            State.RESULT -> result?.replies?.getOrNull(sel)?.let { toggleFav(it) }
-            State.SAY -> chosen?.let { toggleFav(it) }
-            State.FAVS -> {
-                favs.removeAt(favIdx)
-                if (favs.items.isEmpty()) { state = backState(); flash("즐겨찾기 비었음") } else flash("삭제됨")
-            }
-            else -> {}
+            State.LISTENING -> recorder.stop()
+            State.THINKING -> {}
+            else -> onDouble()
         }
     }
 
@@ -495,23 +551,8 @@ class MainActivity : Activity() {
     }
 
     private fun menuSelect() {
-        when (menuSel) {
-            0 -> { menuOpen = false; startListening(Mode.PARTNER) }
-            1 -> { menuOpen = false; startListening(Mode.SELF) }
-            2 -> { setSituation(situation.next()); render() }
-            3 -> {
-                menuOpen = false
-                if (favs.items.isEmpty()) showMessage("즐겨찾기가 없습니다.\n답변 화면에서 길게 누르면 저장됩니다.", backState())
-                else { favIdx = 0; state = State.FAVS; render() }
-            }
-            4 -> {
-                menuOpen = false
-                history.clear(); result = null; chosen = null
-                state = State.IDLE
-                flash("새 대화")
-            }
-            5 -> finish()
-        }
+        val e = menuEntries()
+        e.getOrNull(menuSel.coerceIn(0, e.lastIndex))?.second?.invoke()
     }
 
     // ---------- 하드웨어 입력 (JLPT Glass 와 동일한 매핑) ----------

@@ -50,6 +50,7 @@ data class Config(
     val silenceMs: Long = 1200,        // 말이 끝났다고 보는 침묵 길이
     val maxRecordMs: Long = 20000,     // 최대 녹음 길이
     val noSpeechTimeoutMs: Long = 8000, // 이 시간 동안 말소리가 없으면 취소
+    val micThreshold: Int = 250,       // 이 음량(RMS)보다 커야 말소리로 봄. 마이크가 작으면 낮추기
     val textScale: Float = 1.0f,
     val swipeInvert: Boolean = false,
     val showKeyDebug: Boolean = true,
@@ -58,7 +59,8 @@ data class Config(
     fun toJson(): String = JSONObject().apply {
         put("apiKey", apiKey); put("model", model); put("replyCount", replyCount)
         put("silenceMs", silenceMs); put("maxRecordMs", maxRecordMs)
-        put("noSpeechTimeoutMs", noSpeechTimeoutMs); put("textScale", textScale.toDouble())
+        put("noSpeechTimeoutMs", noSpeechTimeoutMs); put("micThreshold", micThreshold)
+        put("textScale", textScale.toDouble())
         put("swipeInvert", swipeInvert); put("showKeyDebug", showKeyDebug)
         put("requestTimeoutMs", requestTimeoutMs)
     }.toString(2)
@@ -79,6 +81,7 @@ data class Config(
                     silenceMs = o.optLong("silenceMs", d.silenceMs).coerceIn(500, 5000),
                     maxRecordMs = o.optLong("maxRecordMs", d.maxRecordMs).coerceIn(3000, 60000),
                     noSpeechTimeoutMs = o.optLong("noSpeechTimeoutMs", d.noSpeechTimeoutMs).coerceIn(2000, 30000),
+                    micThreshold = o.optInt("micThreshold", d.micThreshold).coerceIn(30, 5000),
                     textScale = o.optDouble("textScale", d.textScale.toDouble()).toFloat().coerceIn(0.6f, 2f),
                     swipeInvert = o.optBoolean("swipeInvert", d.swipeInvert),
                     showKeyDebug = o.optBoolean("showKeyDebug", d.showKeyDebug),
