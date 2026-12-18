@@ -11,8 +11,18 @@ android {
         applicationId = "com.will.talkprompter"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
+    }
+    // 고정 서명 키: 빌드마다 서명이 바뀌면 adb install -r 로 업데이트할 수 없음.
+    // 개인용 디버그 키라 저장소에 둠 (Play 스토어 배포용 아님)
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("talkprompter-debug.jks")
+            storePassword = "android"
+            keyAlias = "talkprompter"
+            keyPassword = "android"
+        }
     }
     buildTypes {
         release {
